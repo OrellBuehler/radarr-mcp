@@ -21,15 +21,20 @@ fn strict_eq(a: Option<&Value>, b: Option<&Value>) -> bool {
 }
 
 fn not_iterable(what: &str) -> Error {
-    Error::type_error(format!("{what} is not iterable (cannot read property Symbol(Symbol.iterator))"))
+    Error::type_error(format!(
+        "{what} is not iterable (cannot read property Symbol(Symbol.iterator))"
+    ))
 }
 
-fn items_of<'a>(p: &'a Value) -> Result<&'a [Value]> {
+fn items_of(p: &Value) -> Result<&[Value]> {
     match get(p, "items") {
         None | Some(Value::Null) => Ok(&[]),
         Some(Value::Array(a)) => Ok(a),
         Some(Value::String(_)) => Err(Error::type_error("(p.items ?? []).find is not a function")),
-        Some(Value::Number(n)) => Err(not_iterable(&format!("number {}", crate::js::format_f64(n.as_f64().unwrap_or(0.0))))),
+        Some(Value::Number(n)) => Err(not_iterable(&format!(
+            "number {}",
+            crate::js::format_f64(n.as_f64().unwrap_or(0.0))
+        ))),
         Some(Value::Bool(b)) => Err(not_iterable(&format!("boolean {b}"))),
         Some(_) => Err(not_iterable("object")),
     }

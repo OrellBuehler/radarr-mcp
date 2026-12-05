@@ -484,3 +484,143 @@ pub fn count_with(rows: &Value, expr: &str, key: &str, rest: Value) -> Result<Va
     out.insert(key.into(), rest);
     Ok(Value::Object(out))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::stringify;
+    use serde_json::json;
+
+    #[test]
+    fn build_qs_is_empty_when_nothing_is_set() {
+        assert_eq!(build_qs(&[("a", Value::Null), ("b", Value::Null)]), "");
+    }
+
+    #[test]
+    fn build_qs_repeats_array_values() {
+        assert_eq!(
+            build_qs(&[("movieIds", json!([1, 2, 3]))]),
+            "?movieIds=1&movieIds=2&movieIds=3"
+        );
+    }
+
+    #[test]
+    fn build_qs_skips_empty_arrays_and_keeps_false() {
+        assert_eq!(
+            build_qs(&[("ids", json!([])), ("deleteFiles", json!(false))]),
+            "?deleteFiles=false"
+        );
+    }
+
+    #[test]
+    fn strings_pass_through_unquoted_and_objects_are_stringified() {
+        assert_eq!(stringify(&json!("hello")), "hello");
+        assert_eq!(stringify(&json!({"a": 1})), r#"{"a":1}"#);
+    }
+
+    #[test]
+    fn summarize_movie_keeps_identifying_fields_and_file_quality() {
+        let out = summarize_movie(&json!({
+            "id": 7, "title": "Arrival", "year": 2016, "tmdbId": 329865, "monitored": true,
+            "hasFile": true, "status": "released", "sizeOnDisk": 123, "path": "/movies/Arrival",
+            "tags": [3], "overview": "x".repeat(500),
+            "movieFile": {"quality": {"quality": {"name": "Bluray-1080p"}}}
+        }))
+        .unwrap();
+        assert_eq!(
+            out,
+            json!({
+                "id": 7, "title": "Arrival", "year": 2016, "tmdbId": 329865, "monitored": true,
+                "hasFile": true, "status": "released", "sizeOnDisk": 123,
+                "quality": "Bluray-1080p", "path": "/movies/Arrival", "tags": [3]
+            })
+        );
+    }
+
+    #[test]
+    fn summarize_lookup_truncates_the_overview() {
+        let out = summarize_lookup(&json!({
+            "title": "A", "year": 2020, "tmdbId": 1, "overview": "x".repeat(500)
+        }))
+        .unwrap();
+        assert_eq!(out["overview"].as_str().unwrap().chars().count(), 300);
+    }
+
+    #[test]
+    fn summarize_queue_item_flattens_status_messages() {
+        let out = summarize_queue_item(&json!({
+            "id": 1, "movieId": 2, "title": "release.title", "status": "completed",
+            "trackedDownloadStatus": "warning",
+            "statusMessages": [{"title": "t", "messages": ["no files found"]}],
+            "movie": {"title": "Arrival", "year": 2016}
+        }))
+        .unwrap();
+        assert_eq!(out["statusMessages"], json!(["no files found"]));
+        assert_eq!(out["movie"], json!("Arrival (2016)"));
+    }
+
+    #[test]
+    fn summarize_release_only_reports_peers_for_torrents() {
+        let usenet =
+            summarize_release(&json!({"guid": "g", "protocol": "usenet", "seeders": 5})).unwrap();
+        assert!(usenet.get("seeders").is_none());
+        let torrent = summarize_release(
+            &json!({"guid": "g", "protocol": "torrent", "seeders": 5, "leechers": 1}),
+        )
+        .unwrap();
+        assert_eq!(torrent["seeders"], json!(5));
+    }
+
+    #[test]
+    fn summarize_paged_keeps_the_paging_envelope() {
+        let out = summarize_paged(
+            &json!({"page": 2, "pageSize": 10, "totalRecords": 40, "records": [1, 2]}),
+            |n| Ok(json!(n.as_i64().unwrap() * 2)),
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            json!({"page": 2, "pageSize": 10, "totalRecords": 40, "records": [2, 4]})
+        );
+    }
+
+    #[test]
+    fn redact_url_leaves_plain_urls_and_non_urls_alone() {
+        for s in [
+            "https://api.nzbgeek.info",
+            "http://radarr.local:7878/radarr?cat=2000",
+            "movies-4k",
+        ] {
+            assert_eq!(redact_url(s), s);
+        }
+    }
+
+    #[test]
+    fn redact_url_strips_userinfo_secret_params_and_key_like_segments() {
+        assert_eq!(
+            redact_url("https://u:p@host/x?rsskey=1&torrent_pass=2&q=dune&authkey=3"),
+            "https://<redacted>@host/x?rsskey=<redacted>&torrent_pass=<redacted>&q=dune&authkey=<redacted>"
+        );
+        assert_eq!(
+            redact_url("https://host/feed/abcdefghijklmnopqrstuvwxyz012345"),
+            "https://host/feed/<redacted>"
+        );
+    }
+
+    #[test]
+    fn redact_secrets_redacts_by_key_name_keeps_empty_values_and_recurses() {
+        let out = redact_secrets(&json!({
+            "apiKey": "k", "password": "", "nested": {"accessToken": "t", "name": "n"},
+            "list": ["https://a:b@h/"], "port": 1
+        }))
+        .unwrap();
+        assert_eq!(
+            out,
+            json!({
+                "apiKey": "<redacted>", "password": "",
+                "nested": {"accessToken": "<redacted>", "name": "n"},
+                "list": ["https://<redacted>@h/"], "port": 1
+            })
+        );
+    }
+}

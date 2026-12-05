@@ -682,14 +682,7 @@ mod tests {
         assert_eq!(slice("abcdef", 1, 3), "bc");
         assert_eq!(
             slice("a\u{1F600}b", 0, 2),
-            lone_surrogate(0xD83D)
-                .to_string()
-                .replace("", "")
-                .chars()
-                .fold("a".to_string(), |mut s, c| {
-                    s.push(c);
-                    s
-                })
+            format!("a{}", lone_surrogate(0xD83D))
         );
         assert_eq!(slice("abc", 0, 300), "abc");
     }
