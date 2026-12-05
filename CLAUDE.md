@@ -4,96 +4,99 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A STDIO MCP server that exposes the Radarr v3 REST API as tools for AI agents: library curation,
-indexer searches, queue triage and diagnostics. Published to npm as `@orellbuehler/radarr-mcp` and
-run via `npx`; the compiled `dist/index.js` is the `bin` entry. See `README.md` for the tool catalog
-and env-var reference.
+A STDIO MCP server, written in Rust, that exposes the Radarr v3 REST API as tools for AI agents:
+library curation, indexer searches, queue triage and diagnostics. Published to npm as
+`@orellbuehler/radarr-mcp` (a launcher plus prebuilt binaries, run via `npx`) and attached as
+binaries to every GitHub release. See `README.md` for the tool catalog and env-var reference.
 
 ## Commands
 
 ```bash
-npm run build         # tsc -> dist/
-npm test              # vitest run (all tests)
-npm run test:watch    # vitest watch
-npm run lint          # eslint src
-npm run typecheck     # tsc --noEmit
-npm run format        # prettier --write .
-npm run format:check  # prettier --check . (what CI runs)
-npm run spec:update   # refetch radarr-openapi.json from the Radarr develop branch
+cargo build --release   # target/release/radarr-mcp
+cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+scripts/update-openapi.sh        # refetch radarr-openapi.json from the Radarr develop branch
+scripts/check-npm-package.sh     # needs binaries/<platform>-<arch>/radarr-mcp; packs, installs, runs initialize
 ```
 
 Run a single test file or pattern:
 
 ```bash
-npx vitest run src/__tests__/movies.test.ts
-npx vitest run -t "delete_movie defaults"
+cargo test --test movies
+cargo test --test movies delete_movie_defaults
 ```
 
-CI (`.github/workflows/ci.yml`) runs `format:check`, `lint`, `typecheck`, and `test` in that order —
-all must pass. The same four gates run locally on every commit via
-[prek](https://github.com/j178/prek) pre-commit hooks (`.pre-commit-config.yaml`); run `prek install`
-once per clone to enable them.
+CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, `clippy -D warnings` and `cargo test`, builds
+the five release targets and runs the npm package check. The same three gates run locally on every
+commit via [prek](https://github.com/j178/prek) pre-commit hooks (`.pre-commit-config.yaml`); run
+`prek install` once per clone to enable them.
+
+## Disk hygiene
+
+`target/` grows to several GB. When work in this repo is finished, run `cargo clean`, and remove any
+temporary worktrees (`git worktree remove`).
 
 ## Architecture
 
-Request flow: `index.ts` reads config, builds the server via `server.ts:createServer(client)`, and
-connects it over stdio. Every tool calls `client.fetch(...)` or `client.json(...)`.
+Request flow: `main.rs` reads `Config::from_env()`, builds a `RadarrClient` and a `Ctx`, builds the
+registry with `server.rs:build_registry` and serves it over stdio with `rmcp`. Every tool calls
+`client.fetch(...)`, `client.json(...)` or `client.get(...)`.
 
-- **`src/index.ts`** — entry point. Stdio transport only (single-user).
-- **`src/config.ts`** — reads env at import time and **exits the process** if `RADARR_URL`/
-  `RADARR_SERVER` or `RADARR_API_KEY` is missing. `normalizeBaseUrl` adds a scheme, drops trailing
+- **`src/main.rs`** — entry point. Stdio transport only (single-user). Prints the config error to
+  stderr and exits 1 if `RADARR_URL`/`RADARR_SERVER` or `RADARR_API_KEY` is missing.
+- **`src/config.rs`** — `Config::from_env`. `normalize_base_url` adds a scheme, drops trailing
   slashes and strips a trailing `/api` or `/api/v3` while **keeping a reverse-proxy path**
   (`https://media.example.com/radarr`).
-- **`src/radarr/client.ts`** — `RadarrClient`, a thin `fetch` wrapper. Auth is the `X-Api-Key`
+- **`src/radarr/client.rs`** — `RadarrClient`, a thin `reqwest` wrapper. Auth is the `X-Api-Key`
   header. `fetch()` returns JSON (or text; empty bodies become `{ success: true }`), `json()` is the
-  body-carrying variant. Throws on non-2xx with the response body in the message. Default timeout is
-  30s because interactive indexer searches are slow. Requests use `redirect: "error"` so the API key
-  never follows a redirect to another host.
-- **`src/radarr/format.ts`** — shared helpers: `buildQS` (**arrays are repeated, not comma-joined** —
-  Radarr expects `movieIds=1&movieIds=2`), `ok`/`err` (MCP content envelopes; `ok` passes strings
-  through unquoted), the `summarize*` functions plus `summarizePaged`, and the redaction helpers
-  (`SECRET`, `redactUrl`, `redactValue`, `redactSecrets`).
-- **`src/tools/*.ts`** — each exports a `register*Tools(server, client)` function that `server.ts`
-  calls. Groups: `movies`, `files`, `queue`, `releases`, `activity` (calendar/history/wanted/
-  blocklist), `commands`, `settings` (profiles, tags, config sections), `providers` (indexers,
-  download clients, import lists, notifications), `library` (collections, exclusions), `system`.
+  body-carrying variant. Fails on non-2xx with the response body in the message. Default timeout is
+  30s because interactive indexer searches are slow. Redirects are never followed so the API key
+  never leaves the configured host.
+- **`src/radarr/format.rs`** — shared helpers: `build_qs` (**arrays are repeated, not comma-joined**
+  — Radarr expects `movieIds=1&movieIds=2`), the `summarize_*` functions plus `summarize_paged`, and
+  the redaction helpers (`is_secret_name`, `redact_url`, `redact_value`, `redact_secrets`).
+- **`src/registry.rs`, `src/schema.rs`** — tool registry and a small schema DSL that emits the
+  JSON Schema and reproduces the validation messages of the original zod-based implementation.
+- **`src/js.rs`** — JavaScript-compatible `JSON.parse`/`JSON.stringify`, number formatting and
+  TypeError texts, so output stays byte-identical to the original TypeScript server.
+- **`src/tools/*.rs`** — each exports a `register(&mut Registry)` function that `server.rs` calls.
+  Groups: `movies`, `files`, `queue`, `releases`, `activity` (calendar/history/wanted/blocklist),
+  `commands`, `settings` (profiles, tags, config sections), `providers` (indexers, download clients,
+  import lists, notifications), `library` (collections, exclusions), `system`.
 
 ## Conventions
 
-- **ESM with Node16 module resolution: all relative imports must end in `.js`** (e.g.
-  `import { ok } from "../radarr/format.js"`), even though the source is `.ts`.
-- **Tool handler shape:** `server.tool(name, description, zodShape, annotations, async (args) => {
-try { return ok(await client.fetch(...)); } catch (e) { return err(e); } })`. The third argument is a
-  raw Zod shape object (`{}` when there are no params), the fourth one of the presets in
-  `src/tools/annotations.ts` (`READ`, `WRITE`, `UPDATE`, `DESTRUCTIVE`, `DESTRUCTIVE_ONCE`);
-  `server.test.ts` fails if a tool has none. Match this try/catch-`ok`/`err` style exactly.
+- **Tool shape:** `r.tool(name, description, schema, Ann::X, |ctx, args| async move { ... })`. The
+  schema is built with the DSL in `schema.rs`, the annotation is one of `Ann::{Read, Write, Update,
+  Destructive, DestructiveOnce}`; `tests/server.rs` fails if the annotation does not match the name
+  prefix (`get|list|search|lookup|parse|test|discover` are read-only).
 - **Tool arguments are snake_case, Radarr's JSON is camelCase.** Map at the boundary in the handler.
 - **Summarize list responses.** Radarr returns the entire library from `/api/v3/movie` and embeds a
   full `MovieResource` in queue, history and blocklist records; never pass those through raw. Add a
-  `summarize*` helper instead, and keep `get_*` singular tools full-fidelity.
+  `summarize_*` helper instead, and keep `get_*` singular tools full-fidelity.
 - **Bulk endpoints only for more than one id.** `remove_queue_items`, `delete_movie_files`,
   `remove_blocklist_items` and `remove_exclusions` take an id array and hit the single-item endpoint
   when there is exactly one — Radarr's `/bulk` routes take a JSON body on DELETE.
-- **Don't add comments, docstrings, or type annotations** unless they already exist in the file
-  you're editing (per global preference).
+- **Don't add comments or docstrings** (per global preference).
 - **Scope is the library, not the host.** No restart/shutdown, no backup restore or delete, no log
   file deletion, and no create/update/delete for indexers, download clients or notifications — those
-  are read-and-test only, and `safeFields` in `src/tools/providers.ts` redacts any field whose
-  `privacy` is not `normal` or whose name matches the `SECRET` pattern, scrubs credentials out of
+  are read-and-test only, and `safe_fields` in `src/tools/providers.rs` redacts any field whose
+  `privacy` is not `normal` or whose name matches the secret-name test, scrubs credentials out of
   URL values, and cuts notification URLs down to their origin. `get_config` runs every section
-  through `redactSecrets`. `run_command` is limited to the `COMMANDS` allowlist in
-  `src/tools/commands.ts`, and the allowlisted name always overrides `params`. Destructive library
+  through `redact_secrets`. `run_command` is limited to the `COMMANDS` allowlist in
+  `src/tools/commands.rs`, and the allowlisted name always overrides `params`. Destructive library
   tools exist but default their `delete_files`/`remove_from_client`/`blocklist`/`addImportExclusion`
   flags to false.
 - **Secrets:** the repo is public. Never log the API key; only read it from env. Tests use fake
   credentials.
-- `radarr-openapi.json` (vendored from the Radarr `develop` branch, `npm run spec:update`) is the
-  reference for what endpoints and fields exist — consult it when adding tools rather than guessing.
+- `radarr-openapi.json` (vendored from the Radarr `develop` branch, `scripts/update-openapi.sh`) is
+  the reference for what endpoints and fields exist — consult it when adding tools rather than
+  guessing.
 
 ## Tests
 
-Tests live in `src/__tests__/*.test.ts`. Tool tests pass a fake
-`{ tool: (name, desc, schema, annotations, handler) => ... }` server to the `register*Tools` function to capture
-handlers, then stub global `fetch` to assert the exact request URL, method and body plus the output
-shaping. `config.ts` reads env at import time and exits if it's missing, so `config.test.ts`
-`vi.stubEnv(...)` then dynamically `import()`s it, and resets modules between cases.
+Integration tests live in `tests/*.rs`, one file per tool group plus `client.rs` and `server.rs`.
+`tests/common/mod.rs` starts a `wiremock` server, builds the full registry against it, and exposes
+`call`, scripted replies and the recorded requests, so tests assert the exact request URL, method and
+body plus the output shaping. `config` and `format` tests are unit tests inside `src/`.

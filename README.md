@@ -3,7 +3,6 @@
 [![npm](https://img.shields.io/npm/v/@orellbuehler/radarr-mcp.svg)](https://www.npmjs.com/package/@orellbuehler/radarr-mcp)
 [![npm downloads](https://img.shields.io/npm/dm/@orellbuehler/radarr-mcp.svg)](https://www.npmjs.com/package/@orellbuehler/radarr-mcp)
 [![CI](https://github.com/OrellBuehler/radarr-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/OrellBuehler/radarr-mcp/actions/workflows/ci.yml)
-[![node](https://img.shields.io/node/v/@orellbuehler/radarr-mcp.svg)](https://nodejs.org)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 A [Model Context Protocol](https://modelcontextprotocol.io/) server that gives AI agents full
@@ -21,7 +20,7 @@ Point Claude (or any MCP client) at it and the agent can:
 - **Explain itself** — history per movie, blocklist, health checks, logs, scheduled tasks, indexer
   and download client tests, remote path mappings, and release title parsing.
 
-61 tools, zero install (`npx`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
+63 tools, a single native binary (also on `npx`), works with Claude Code, Claude Desktop, Cursor, and any other MCP
 client.
 
 ## Example prompts
@@ -40,9 +39,11 @@ client.
 
 ## Install
 
-The package is published as
-[`@orellbuehler/radarr-mcp`](https://www.npmjs.com/package/@orellbuehler/radarr-mcp) and runs
-directly with `npx` — no clone or build needed:
+The server is a single native binary. Pick one of three ways to get it.
+
+**npx** (needs Node 18 or newer; the npm package
+[`@orellbuehler/radarr-mcp`](https://www.npmjs.com/package/@orellbuehler/radarr-mcp) bundles the
+binaries for Linux x64 and arm64 (static musl), macOS x64 and arm64, and Windows x64):
 
 ```bash
 claude mcp add radarr \
@@ -51,9 +52,31 @@ claude mcp add radarr \
   -- npx -y @orellbuehler/radarr-mcp
 ```
 
+**Prebuilt binary:** download `radarr-mcp-<platform>-<arch>` (`.exe` on Windows) from the
+[GitHub Releases](https://github.com/OrellBuehler/radarr-mcp/releases) page, check it against
+`SHA256SUMS`, make it executable (`chmod +x`) and register the path:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+chmod +x radarr-mcp-linux-x64
+
+claude mcp add radarr \
+  --env RADARR_URL=http://radarr.local:7878 \
+  --env RADARR_API_KEY=your-api-key \
+  -- /path/to/radarr-mcp-linux-x64
+```
+
+**From source** (needs a current stable Rust toolchain):
+
+```bash
+cargo install --git https://github.com/OrellBuehler/radarr-mcp
+```
+
+This puts `radarr-mcp` in `~/.cargo/bin`.
+
 See [Usage with Claude Code](#usage-with-claude-code) for the equivalent JSON config. For any other
-MCP client, run the package directly — `npx -y @orellbuehler/radarr-mcp` with `RADARR_URL` and
-`RADARR_API_KEY` set in the environment. Requires Node.js 22+.
+MCP client, run the binary (or `npx -y @orellbuehler/radarr-mcp`) with `RADARR_URL` and
+`RADARR_API_KEY` set in the environment.
 
 ## Getting an API key
 
@@ -221,21 +244,33 @@ can auto-approve reads and ask before deletes.
 }
 ```
 
+With a downloaded binary, use its path as `command` and drop `args`.
+
 Claude Desktop uses the same shape in `claude_desktop_config.json`.
 
 ## Development
 
 ```bash
-npm install
-npm test              # vitest
-npm run lint          # eslint
-npm run typecheck     # tsc --noEmit
-npm run format:check  # prettier
-npm run build         # tsc -> dist/
-npm run spec:update   # refetch radarr-openapi.json from the Radarr repo
+cargo build --release   # target/release/radarr-mcp
+cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+scripts/update-openapi.sh   # refetch radarr-openapi.json from the Radarr repo
 ```
 
+`target/` grows to several GB; run `cargo clean` when you are done.
+
 `radarr-openapi.json` is the vendored Radarr v3 API schema used as the reference when adding tools.
+
+## CI / Releasing
+
+CI runs `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and
+`cargo test --locked`, builds the five release targets, and checks that the npm package installs and
+answers an MCP `initialize` request. Publishing happens on GitHub release: the workflow builds all
+targets, publishes one npm package containing every binary via npm
+[trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC, no tokens), skips a version
+that is already on npm, and attaches the binaries and a `SHA256SUMS` file to the release.
+`Cargo.toml` and `package.json` must carry the same version; CI fails otherwise.
 
 ## License
 
