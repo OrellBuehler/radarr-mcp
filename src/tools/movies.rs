@@ -274,7 +274,7 @@ pub fn register(r: &mut Registry) {
                 .await?;
             let updated = count(&rows, "rows")?;
             let sliced = slice_rows(&rows, 25)?;
-            let movies = rows_ref(&sliced, "rows", "map")?
+            let movies = rows_ref(&sliced, "rows.slice(...)", "map")?
                 .iter()
                 .map(summarize_movie)
                 .collect::<Result<Vec<_>>>()?;

@@ -28,9 +28,15 @@ export async function startMock() {
         route.hits += 1;
         spec = route.responses[Math.min(route.hits, route.responses.length) - 1];
       }
-      if (spec === undefined || spec === null || typeof spec !== "object" || !("status" in spec || "raw" in spec || "type" in spec || "body" in spec || "headers" in spec || "delay" in spec)) {
-        spec = { status: 200, body: spec };
-      }
+      const SPEC_KEYS = ["status", "raw", "type", "body", "headers", "delay"];
+      const isSpec =
+        spec !== null &&
+        typeof spec === "object" &&
+        !Array.isArray(spec) &&
+        Object.keys(spec).length > 0 &&
+        Object.keys(spec).every((k) => SPEC_KEYS.includes(k)) &&
+        (!("status" in spec) || typeof spec.status === "number");
+      if (!isSpec) spec = { status: 200, body: spec };
       const status = spec.status ?? 200;
       let payload = "";
       let type = spec.type;
