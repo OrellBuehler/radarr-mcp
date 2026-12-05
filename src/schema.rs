@@ -401,7 +401,7 @@ impl S {
                     );
                 }
                 let mut ok = true;
-                if *int && min.is_none() && f < -(MAX_SAFE as f64) {
+                if *int && f < -(MAX_SAFE as f64) {
                     ok = false;
                     add(
                         path,
@@ -409,7 +409,7 @@ impl S {
                         format!("Too small: expected int to be >={}", -MAX_SAFE),
                     );
                 }
-                if *int && max.is_none() && f > MAX_SAFE as f64 {
+                if *int && f > MAX_SAFE as f64 {
                     ok = false;
                     add(
                         path,

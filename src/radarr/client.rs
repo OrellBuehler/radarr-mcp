@@ -31,6 +31,14 @@ pub struct RadarrClient {
     http: Arc<Http>,
 }
 
+const BAD_PORTS: &[u16] = &[
+    1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102,
+    103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465,
+    512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993,
+    995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668,
+    6669, 6679, 6697, 10080,
+];
+
 const REDIRECT_MESSAGE: &str = "Radarr answered with a redirect, which is not followed so the API key never leaves the configured host. Point RADARR_URL at the final URL.";
 
 fn body_timeout() -> Error {
@@ -51,6 +59,24 @@ impl RadarrClient {
         }
     }
 
+    fn header_value(&self) -> Result<reqwest::header::HeaderValue> {
+        let units: Vec<u16> = self.api_key.encode_utf16().collect();
+        if let Some((i, u)) = units.iter().enumerate().find(|(_, u)| **u > 255) {
+            return Err(Error::type_error(format!(
+                "Cannot convert argument to a ByteString because the character at index {i} has a value of {u} which is greater than 255."
+            )));
+        }
+        if self.api_key.contains(['\0', '\r', '\n']) {
+            return Err(Error::type_error(format!(
+                "Headers.append: \"{}\" is an invalid header value.",
+                self.api_key
+            )));
+        }
+        let bytes: Vec<u8> = units.iter().map(|u| *u as u8).collect();
+        reqwest::header::HeaderValue::from_bytes(&bytes)
+            .map_err(|_| Error::type_error("fetch failed"))
+    }
+
     async fn request(
         &self,
         path: &str,
@@ -66,11 +92,15 @@ impl RadarrClient {
                 "Request cannot be constructed from a URL that includes credentials: {full}"
             )));
         }
+        let key = self.header_value()?;
+        if url.port().is_some_and(|p| BAD_PORTS.contains(&p)) {
+            return Err(Error::type_error("fetch failed"));
+        }
         let mut req = self
             .http
             .client()
             .request(method, url)
-            .header("X-Api-Key", &self.api_key);
+            .header("X-Api-Key", key);
         if let Some(b) = body {
             req = req.header("Content-Type", "application/json").body(b);
         }
@@ -85,6 +115,10 @@ impl RadarrClient {
             Ok(Ok(res)) => res,
         };
         let status = res.status();
+        let reason = res
+            .extensions()
+            .get::<hyper::ext::ReasonPhrase>()
+            .map(|r| String::from_utf8_lossy(r.as_bytes()).into_owned());
         if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
             return Err(Error::new(REDIRECT_MESSAGE));
         }
@@ -104,7 +138,7 @@ impl RadarrClient {
             return Err(Error::new(format!(
                 "{} {}: {}",
                 status.as_u16(),
-                status.canonical_reason().unwrap_or(""),
+                reason_phrase(&reason, status),
                 decode(&bytes)
             )));
         }
@@ -137,6 +171,13 @@ impl RadarrClient {
 
     pub async fn get(&self, path: &str) -> Result<Value> {
         self.fetch(path, Method::GET).await
+    }
+}
+
+fn reason_phrase(custom: &Option<String>, status: reqwest::StatusCode) -> String {
+    match custom {
+        Some(r) => r.clone(),
+        None => status.canonical_reason().unwrap_or("").to_string(),
     }
 }
 
