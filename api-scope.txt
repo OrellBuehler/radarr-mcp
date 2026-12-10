@@ -1,0 +1,72 @@
+# Spec operations without a tool. A line is `[METHOD ]path`; `*` matches anything.
+# `[spec gaps]` holds exact problem lines that are the spec's fault.
+
+[out of scope]
+# host and web app surface
+/
+/api
+/{path}
+/content/*
+/feed/*
+/login
+/logout
+/ping
+/api/v3/mediacover/*
+/api/v3/filesystem*
+/api/v3/localization*
+/api/v3/log/file*
+/api/v3/system/backup*
+/api/v3/system/restart
+/api/v3/system/shutdown
+/api/v3/system/routes*
+/api/v3/config/host/{id}
+# indexers, download clients, notifications and metadata consumers are read-and-test only
+/api/v3/indexer/*
+POST /api/v3/indexer
+/api/v3/downloadclient/*
+POST /api/v3/downloadclient
+/api/v3/notification/*
+POST /api/v3/notification
+/api/v3/metadata*
+/api/v3/importlist/bulk
+/api/v3/importlist/schema
+/api/v3/importlist/action/*
+/api/v3/importlist/{id}
+POST /api/v3/importlist
+POST /api/v3/release/push
+
+[not covered yet]
+/api/v3/alttitle*
+/api/v3/autotagging*
+/api/v3/credit*
+/api/v3/customfilter*
+/api/v3/delayprofile*
+/api/v3/releaseprofile*
+/api/v3/extrafile
+/api/v3/indexerflag
+/api/v3/history/since
+/api/v3/blocklist/movie
+/api/v3/queue/details
+/api/v3/movie/import
+/api/v3/movie/{id}/folder
+/api/v3/moviefile/*
+/api/v3/manualimport
+/api/v3/importlist/movie
+/api/v3/collection/{id}
+/api/v3/exclusions
+/api/v3/exclusions/{id}
+POST /api/v3/exclusions/bulk
+/api/v3/customformat/*
+DELETE /api/v3/command/{id}
+/api/v3/config/*/{id}
+/api/v3/language/{id}
+/api/v3/qualitydefinition/*
+/api/v3/qualityprofile/schema
+POST /api/v3/qualityprofile
+DELETE /api/v3/qualityprofile/{id}
+/api/v3/remotepathmapping*
+/api/v3/rootfolder*
+/api/v3/tag/*
+/api/v3/system/task/{id}
+
+[spec gaps]

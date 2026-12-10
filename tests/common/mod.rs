@@ -48,7 +48,23 @@ impl Harness {
             Value::Object(map) => Some(map),
             _ => None,
         };
-        self.registry.call(name, args).await
+        let Some(log) = std::env::var_os("RADARR_ENDPOINT_LOG") else {
+            return self.registry.call(name, args).await;
+        };
+        let before = self
+            .server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .len();
+        let outcome = self.registry.call(name, args).await;
+        let mut lines = String::new();
+        for r in &self.server.received_requests().await.unwrap_or_default()[before..] {
+            let query = r.url.query().unwrap_or("");
+            lines += &format!("{name}\t{}\t{}\t{query}\n", r.method, r.url.path());
+        }
+        append(&log, &lines);
+        outcome
     }
 
     pub async fn reply(&self, body: Value) {
@@ -94,6 +110,27 @@ impl Harness {
                 body: String::from_utf8_lossy(&r.body).into_owned(),
             })
             .collect()
+    }
+}
+
+fn append(log: &std::ffi::OsStr, lines: &str) {
+    use std::io::Write;
+    if let Some(dir) = std::path::Path::new(log).parent() {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .unwrap()
+        .write_all(lines.as_bytes())
+        .unwrap();
+}
+
+pub fn log_tools(names: &[&str]) {
+    if let Some(log) = std::env::var_os("RADARR_ENDPOINT_LOG") {
+        let lines: String = names.iter().map(|n| format!("{n}\t\t\t\n")).collect();
+        append(&log, &lines);
     }
 }
 
