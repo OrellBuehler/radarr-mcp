@@ -6,6 +6,7 @@ use std::collections::HashSet;
 async fn registers_every_tool_group_under_unique_snake_case_names() {
     let h = setup().await;
     let names = h.registry.names();
+    log_tools(&names);
     assert_eq!(names.len(), 63);
     let unique: HashSet<_> = names.iter().collect();
     assert_eq!(unique.len(), names.len());

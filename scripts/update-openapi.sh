@@ -1,8 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-url="${1:-https://raw.githubusercontent.com/Radarr/Radarr/develop/src/Radarr.Api.V3/openapi.json}"
-out="$(dirname "$0")/../radarr-openapi.json"
+cd "$(dirname "$0")/.."
+REPO="${RADARR_REPO:-Radarr/Radarr}"
+TAG="${1:-}"
+if [ -z "$TAG" ]; then
+	TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"])')"
+fi
+OLD="$(tr -d '[:space:]' < radarr-openapi.version)"
+NEW="$(mktemp)"
+trap 'rm -f "$NEW"' EXIT
 
-curl -fsSL "$url" -o "$out"
-echo "wrote $out from $url"
+curl -fsSL --retry 3 -o "$NEW" "https://raw.githubusercontent.com/$REPO/$TAG/src/Radarr.Api.V3/openapi.json"
+python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$NEW"
+
+if [ -f target/api/endpoints.json ]; then
+	python3 scripts/api-drift.py --pinned radarr-openapi.json --pinned-label "$OLD" --compare "$NEW" --compare-label "$TAG"
+fi
+
+cp "$NEW" radarr-openapi.json
+echo "$TAG" > radarr-openapi.version
+echo "radarr-openapi.json is now Radarr $TAG (was $OLD). Run scripts/check-api.sh next."

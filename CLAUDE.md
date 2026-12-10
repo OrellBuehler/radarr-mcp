@@ -16,7 +16,8 @@ cargo build --release   # target/release/radarr-mcp
 cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-scripts/update-openapi.sh        # refetch radarr-openapi.json from the Radarr develop branch
+scripts/update-openapi.sh [tag]  # pin radarr-openapi.json to a Radarr release (default: latest stable)
+scripts/check-api.sh             # tests with request logging, then the API contract check
 scripts/check-npm-package.sh     # needs binaries/<platform>-<arch>/radarr-mcp; packs, installs, runs initialize
 ```
 
@@ -65,6 +66,28 @@ registry with `server.rs:build_registry` and serves it over stdio with `rmcp`. E
   `commands`, `settings` (profiles, tags, config sections), `providers` (indexers, download clients,
   import lists, notifications), `library` (collections, exclusions), `system`.
 
+## API coverage and drift
+
+- `radarr-openapi.json` is the Radarr spec of the release tag in `radarr-openapi.version`, from `Radarr/Radarr`
+  (`scripts/update-openapi.sh [tag]`, default the latest stable release). CI fails if the file is not
+  byte-identical to that tag's spec (`scripts/check-openapi.sh`), so never edit it by hand.
+- With `RADARR_ENDPOINT_LOG` set, the test harness (`Harness::call`) logs every request a tool makes.
+  `scripts/api-contract.py` matches that log against the spec and fails for a request that is not in
+  the spec, a deprecated operation, a query parameter the spec does not list, a tool no test calls,
+  and a spec operation that has neither a tool nor a line in `api-scope.txt`. CI runs it after the
+  tests; locally run `scripts/check-api.sh`. A tool's endpoints only count when a test exercises
+  them, so every request branch of a tool needs a test (`tests/api_paths.rs` holds the smoke cases).
+- `api-scope.txt` accounts for every operation without a tool: `[out of scope]` and
+  `[not covered yet]` (the backlog; remove a line when a tool covers it). A line is `[METHOD ]path`,
+  `*` matches anything. `[spec gaps]` holds the exact problem lines that are the spec's fault. Stale
+  lines fail.
+- `api-drift.yml` runs weekly and on demand: it compares the pinned spec with the spec of the latest
+  stable release (`scripts/api-drift.py`) and opens or updates the one `api-drift` issue when a newer
+  stable release exists or an operation the tools use changed. Pre-releases are ignored.
+- To move to a new release: `scripts/update-openapi.sh [tag]` (prints what changed for the
+  operations the tools use), then `scripts/check-api.sh`, give every new operation a tool or a line
+  in `api-scope.txt` and adapt the tools whose operations changed.
+
 ## Conventions
 
 - **Tool shape:** `r.tool(name, description, schema, Ann::X, |ctx, args| async move { ... })`. The
@@ -90,7 +113,7 @@ registry with `server.rs:build_registry` and serves it over stdio with `rmcp`. E
   flags to false.
 - **Secrets:** the repo is public. Never log the API key; only read it from env. Tests use fake
   credentials.
-- `radarr-openapi.json` (vendored from the Radarr `develop` branch, `scripts/update-openapi.sh`) is
+- `radarr-openapi.json` (pinned to a Radarr release tag, `scripts/update-openapi.sh`) is
   the reference for what endpoints and fields exist — consult it when adding tools rather than
   guessing.
 

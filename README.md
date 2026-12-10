@@ -255,12 +255,13 @@ cargo build --release   # target/release/radarr-mcp
 cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
-scripts/update-openapi.sh   # refetch radarr-openapi.json from the Radarr repo
+scripts/update-openapi.sh [tag]   # pin radarr-openapi.json to a Radarr release
+scripts/check-api.sh              # check the tools against the pinned API spec
 ```
 
 `target/` grows to several GB; run `cargo clean` when you are done.
 
-`radarr-openapi.json` is the vendored Radarr v3 API schema used as the reference when adding tools.
+`radarr-openapi.json` is the vendored Radarr v3 API schema used as the reference when adding tools. It is pinned to a release tag (`radarr-openapi.version`); CI checks the tools' requests against it and a weekly workflow opens an `api-drift` issue when Radarr releases a newer version or changes an endpoint the tools use.
 
 ## CI / Releasing
 
