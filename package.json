@@ -1,6 +1,6 @@
 {
   "name": "@orellbuehler/radarr-mcp",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Model Context Protocol server for Radarr: library management, searches, queue, calendar, history and configuration for AI agents.",
   "bin": {
     "radarr-mcp": "bin/radarr-mcp.js"
