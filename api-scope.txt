@@ -9,6 +9,8 @@
 /content/*
 /feed/*
 /login
+/login/sso
+/loggedout
 /logout
 /ping
 /api/v3/mediacover/*
