@@ -119,7 +119,11 @@ async fn get_config_redacts_the_api_key_and_passwords_of_the_host_section() {
         "apiKey": "0123456789abcdef0123456789abcdef", "sslCertPath": "/config/cert.pfx",
         "sslCertPassword": "certpass", "proxyHostname": "proxy.local",
         "proxyUsername": "proxyuser", "proxyPassword": "proxypass",
-        "applicationUrl": "https://user:pw@media.example.com/radarr", "urlBase": ""
+        "applicationUrl": "https://user:pw@media.example.com/radarr", "urlBase": "",
+        "oidcAuthority": "https://sso.example.com", "oidcClientId": "radarr",
+        "oidcClientSecret": "oidcsecret", "oidcScopes": "openid profile",
+        "oidcUserIdentifier": "sub", "allowedHosts": "radarr.local",
+        "trustedNetworks": "10.0.0.0/8", "sslKeyPath": "/config/cert.key"
     }))
     .await;
     let res = h.call("get_config", json!({"section": "host"})).await;
@@ -130,6 +134,7 @@ async fn get_config_redacts_the_api_key_and_passwords_of_the_host_section() {
         "proxyuser",
         "proxypass",
         "user:pw",
+        "oidcsecret",
     ] {
         assert!(!res.text.contains(secret), "{secret}");
     }
@@ -141,7 +146,11 @@ async fn get_config_redacts_the_api_key_and_passwords_of_the_host_section() {
             "apiKey": "<redacted>", "sslCertPath": "/config/cert.pfx",
             "sslCertPassword": "<redacted>", "proxyHostname": "proxy.local",
             "proxyUsername": "<redacted>", "proxyPassword": "<redacted>",
-            "applicationUrl": "https://<redacted>@media.example.com/radarr", "urlBase": ""
+            "applicationUrl": "https://<redacted>@media.example.com/radarr", "urlBase": "",
+            "oidcAuthority": "https://sso.example.com", "oidcClientId": "radarr",
+            "oidcClientSecret": "<redacted>", "oidcScopes": "openid profile",
+            "oidcUserIdentifier": "sub", "allowedHosts": "radarr.local",
+            "trustedNetworks": "10.0.0.0/8", "sslKeyPath": "/config/cert.key"
         })
     );
 }

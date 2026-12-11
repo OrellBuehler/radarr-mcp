@@ -398,7 +398,7 @@ pub fn register(r: &mut Registry) {
 
     r.tool(
         "get_config",
-        format!("Read a Radarr settings section. Sections: {}. 'naming' is the file/folder naming format, 'mediamanagement' covers import behaviour, permissions and root folder handling. API keys, usernames and passwords (the 'host' section carries Radarr's own) are redacted.", CONFIG_SECTIONS.map(|(k, _)| k).join(", ")),
+        format!("Read a Radarr settings section. Sections: {}. 'naming' is the file/folder naming format, 'mediamanagement' covers import behaviour, permissions and root folder handling. API keys, usernames, passwords and OIDC client secrets (the 'host' section carries Radarr's own) are redacted.", CONFIG_SECTIONS.map(|(k, _)| k).join(", ")),
         object(vec![(
             "section",
             string_enum(&CONFIG_SECTIONS.map(|(k, _)| k)).describe("Settings section to read"),
