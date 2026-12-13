@@ -111,11 +111,25 @@ registry with `server.rs:build_registry` and serves it over stdio with `rmcp`. E
   `src/tools/commands.rs`, and the allowlisted name always overrides `params`. Destructive library
   tools exist but default their `delete_files`/`remove_from_client`/`blocklist`/`addImportExclusion`
   flags to false.
+- **Versions:** the committed version is the placeholder `0.0.0` in `Cargo.toml`, `Cargo.lock` and
+  `package.json`; never bump it. A release stamps the real version at build time with
+  `scripts/set-version.sh X.Y.Z` (`scripts/check-npm-package.sh` checks both files agree).
 - **Secrets:** the repo is public. Never log the API key; only read it from env. Tests use fake
   credentials.
 - `radarr-openapi.json` (pinned to a Radarr release tag, `scripts/update-openapi.sh`) is
   the reference for what endpoints and fields exist — consult it when adding tools rather than
   guessing.
+
+## Releasing
+
+Actions > Publish > Run workflow > version (or `gh workflow run publish.yml -f version=X.Y.Z`),
+from `main`. It builds with that version, tests, publishes to npm (retried on Sigstore flakes), then
+creates the tag `vX.Y.Z` and the GitHub release with the binaries. After publishing it installs the
+package with `npx` on Linux, macOS and Windows and checks `initialize` and `tools/list`
+(`scripts/smoke-test.mjs`). Tick `dry_run` to build, test, `npm publish --dry-run` and smoke-test the
+packed tarball without publishing. Drafting a release in the GitHub UI also publishes (version = tag
+without the `v`). Dependabot patch and minor PRs merge themselves once CI passes
+(`dependabot-automerge.yml`).
 
 ## Tests
 
