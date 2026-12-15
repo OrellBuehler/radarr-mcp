@@ -109,7 +109,7 @@ claude mcp add radarr \
 ```
 
 To build a release instead of `main`, add `--tag vX.Y.Z`. To update, run the same command again,
-with `--force` if cargo reports that the package is already installed. A build from git reports
+with `--force` if cargo reports that the package is already installed. A build from git can report
 version 0.0.0, because the version is only stamped at release time.
 
 ### Prebuilt binary
