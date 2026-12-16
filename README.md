@@ -37,24 +37,88 @@ client.
 
 > "What's arriving on digital in the next month that I already have monitored?"
 
+## Why Rust
+
+An MCP client starts its own copy of the server for every session, so what one server process
+costs is paid once per open session. The server was first written in TypeScript for Node.js and is
+now a Rust program that builds to a single native binary. There is no JavaScript runtime to start
+and no `node_modules` to install, so there is less overhead per process.
+
+Measured on the last Node.js release and on the Rust version named in the table:
+
+|                                    | Node.js (0.3.1) | Rust (0.4.2)     |
+| ---------------------------------- | --------------- | ---------------- |
+| Time to `initialize` answer        | 265 ms          | 3 ms             |
+| Resident memory after `tools/list` | 73 MB           | 6 MB             |
+| Installed size                     | 29 MB           | 3.2 MB, one file |
+
+The figures come from one machine (Ryzen 7 5800X3D, Linux x64, Node 22.17) and are the median of 5
+runs. Time to `initialize` answer is the time from process start to the answer to the MCP
+`initialize` request. Memory is the resident set size (RSS) after a `tools/list` request. Both
+versions were started directly, not through `npx`, and the Rust figures are for the code of the
+version named in the table. Other hardware will give other numbers.
+
+These savings apply when the MCP client runs the binary itself. With `npx`, the npm process and a
+small Node launcher stay running next to the server for the whole session, and it takes longer to
+start. For [homeassistant-mcp](https://github.com/OrellBuehler/homeassistant-mcp), a sibling package
+with the same launcher, the total was about 175 MB resident (npm about 125 MB, launcher about
+45 MB, server about 4 MB) and starting took 1 to 2 s. This was not measured for this package.
+
+`npx` is the convenient option: it needs only Node 18 or newer and no Rust toolchain, and
+`npx -y @orellbuehler/radarr-mcp@latest` picks up new releases. The binary from `cargo install` or
+a release download is the lean one: the client runs it directly and no Node process stays behind.
+
 ## Install
 
-The server is a single native binary. Pick one of three ways to get it.
+The server is a single native binary. All three ways below run the same server; they differ in how
+it is started and updated (see [Why Rust](#why-rust)).
 
-**npx** (needs Node 18 or newer; the npm package
+### npx
+
+Needs Node 18 or newer and no Rust toolchain. The npm package
 [`@orellbuehler/radarr-mcp`](https://www.npmjs.com/package/@orellbuehler/radarr-mcp) bundles the
-binaries for Linux x64 and arm64 (static musl), macOS x64 and arm64, and Windows x64):
+binaries for Linux x64 and arm64 (static musl), macOS x64 and arm64, and Windows x64 behind a small
+Node launcher.
 
 ```bash
 claude mcp add radarr \
   --env RADARR_URL=http://radarr.local:7878 \
   --env RADARR_API_KEY=your-api-key \
-  -- npx -y @orellbuehler/radarr-mcp
+  -- npx -y @orellbuehler/radarr-mcp@latest
 ```
 
-**Prebuilt binary:** download `radarr-mcp-<platform>-<arch>` (`.exe` on Windows) from the
+`@latest` makes npx pick up new releases; use `@orellbuehler/radarr-mcp@X.Y.Z` to stay on one
+version.
+
+### cargo install
+
+Needs Rust 1.85 or newer. The package is not on crates.io, so install it from GitHub:
+
+```bash
+cargo install --git https://github.com/OrellBuehler/radarr-mcp
+```
+
+This builds the current `main` and puts `radarr-mcp` in `~/.cargo/bin`. Register the binary by its
+absolute path, because an MCP client may not have that directory on its `PATH`:
+
+```bash
+claude mcp add radarr \
+  --env RADARR_URL=http://radarr.local:7878 \
+  --env RADARR_API_KEY=your-api-key \
+  -- "$HOME/.cargo/bin/radarr-mcp"
+```
+
+To build a release instead of `main`, add `--tag vX.Y.Z`. To update, run the same command again,
+with `--force` if cargo reports that the package is already installed. A build from git can report
+version 0.0.0, because the version is only stamped at release time.
+
+### Prebuilt binary
+
+Download `radarr-mcp-<platform>` (`.exe` on Windows; platforms are `linux-x64`, `linux-arm64`,
+`darwin-x64`, `darwin-arm64`, `win32-x64`) from the
 [GitHub Releases](https://github.com/OrellBuehler/radarr-mcp/releases) page, check it against
-`SHA256SUMS`, make it executable (`chmod +x`) and register the path:
+`SHA256SUMS`, make it executable (`chmod +x`) and register its path. Like the `cargo install`
+binary, it runs without Node.
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
@@ -66,16 +130,8 @@ claude mcp add radarr \
   -- /path/to/radarr-mcp-linux-x64
 ```
 
-**From source** (needs a current stable Rust toolchain):
-
-```bash
-cargo install --git https://github.com/OrellBuehler/radarr-mcp
-```
-
-This puts `radarr-mcp` in `~/.cargo/bin`.
-
 See [Usage with Claude Code](#usage-with-claude-code) for the equivalent JSON config. For any other
-MCP client, run the binary (or `npx -y @orellbuehler/radarr-mcp`) with `RADARR_URL` and
+MCP client, run the binary (or `npx -y @orellbuehler/radarr-mcp@latest`) with `RADARR_URL` and
 `RADARR_API_KEY` set in the environment.
 
 ## Getting an API key
@@ -229,12 +285,15 @@ can auto-approve reads and ask before deletes.
 
 ## Usage with Claude Code
 
+`claude mcp add` (see [Install](#install)) registers the server for you. The equivalent JSON for a
+project `.mcp.json`, or under `mcpServers` in `~/.claude.json`, with `npx`:
+
 ```json
 {
   "mcpServers": {
     "radarr": {
       "command": "npx",
-      "args": ["-y", "@orellbuehler/radarr-mcp"],
+      "args": ["-y", "@orellbuehler/radarr-mcp@latest"],
       "env": {
         "RADARR_URL": "http://radarr.local:7878",
         "RADARR_API_KEY": "your-api-key"
@@ -244,7 +303,21 @@ can auto-approve reads and ask before deletes.
 }
 ```
 
-With a downloaded binary, use its path as `command` and drop `args`.
+With the `cargo install` binary or a download, set `command` to its absolute path and drop `args`:
+
+```json
+{
+  "mcpServers": {
+    "radarr": {
+      "command": "/home/you/.cargo/bin/radarr-mcp",
+      "env": {
+        "RADARR_URL": "http://radarr.local:7878",
+        "RADARR_API_KEY": "your-api-key"
+      }
+    }
+  }
+}
+```
 
 Claude Desktop uses the same shape in `claude_desktop_config.json`.
 
