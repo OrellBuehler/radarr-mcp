@@ -1,5 +1,27 @@
 use crate::prelude::*;
 
+fn put_streams(
+    out: &mut Map<String, Value>,
+    media_info: Option<&Value>,
+    key: &str,
+    fields: &[&str],
+) {
+    let Some(Value::Array(streams)) = media_info.and_then(|m| get(m, key)) else {
+        return;
+    };
+    if streams.is_empty() {
+        return;
+    }
+    let rows = streams.iter().map(|s| {
+        let mut row = Map::new();
+        for field in fields {
+            put(&mut row, field, get(s, field).filter(|v| truthy(Some(v))));
+        }
+        Value::Object(row)
+    });
+    out.insert(key.into(), rows.collect());
+}
+
 fn summarize_file(f: &Value) -> Result<Value> {
     check_object(f, "mediaInfo")?;
     let mi = get(f, "mediaInfo").filter(|v| !v.is_null());
@@ -28,6 +50,18 @@ fn summarize_file(f: &Value) -> Result<Value> {
     ] {
         put(&mut out, key, mi.and_then(|m| get(m, src)));
     }
+    put_streams(
+        &mut out,
+        mi,
+        "audioStreams",
+        &["language", "codec", "channels", "title"],
+    );
+    put_streams(
+        &mut out,
+        mi,
+        "subtitleStreams",
+        &["language", "format", "title", "forced", "hearingImpaired"],
+    );
     Ok(Value::Object(out))
 }
 
@@ -53,7 +87,7 @@ fn summarize_candidate(r: &Value) -> Result<Value> {
 pub fn register(r: &mut Registry) {
     r.tool(
         "list_movie_files",
-        "List the media files of one or more movies with quality, size, languages and media info. Pass movie ids, file ids, or neither for every file in the library.",
+        "List the media files of one or more movies with quality, size, languages, media info and per-track audio and subtitle streams. Pass movie ids, file ids, or neither for every file in the library.",
         object(vec![
             ("movie_ids", array(int()).optional().describe("Radarr movie ids")),
             ("movie_file_ids", array(int()).optional().describe("Specific movie file ids")),

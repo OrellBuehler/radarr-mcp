@@ -171,7 +171,7 @@ the API key is missing.
 
 | Tool                            | Description                                                  |
 | ------------------------------- | ------------------------------------------------------------ |
-| `list_movie_files`              | Files with quality, size, languages and media info           |
+| `list_movie_files`              | Quality, size, languages, media info, audio/subtitle streams |
 | `delete_movie_files`            | Delete files from disk, leaving the movies in the library    |
 | `get_rename_preview`            | Which files the naming config would rename, and to what      |
 | `list_manual_import_candidates` | Files found for a manual import, with matches and rejections |
