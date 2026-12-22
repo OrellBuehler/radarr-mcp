@@ -19,6 +19,49 @@ async fn list_movie_files_flattens_quality_languages_and_media_info() {
     assert_eq!(file["languages"], json!(["English"]));
     assert_eq!(file["resolution"], "3840x2160");
     assert!(file.get("mediaInfo").is_none());
+    assert!(file.get("audioStreams").is_none());
+    assert!(file.get("subtitleStreams").is_none());
+}
+
+#[tokio::test]
+async fn list_movie_files_compacts_audio_and_subtitle_streams() {
+    let h = setup().await;
+    h.reply(json!([{
+        "id": 1, "movieId": 2,
+        "mediaInfo": {
+            "audioCodec": "EAC3",
+            "audioStreams": [
+                {"language": "ger", "codec": "EAC3", "profile": "LC", "bitrate": 640000,
+                 "channels": 5.1, "channelPositions": "5.1", "title": null},
+                {"language": "eng", "codec": "AAC", "channels": 2.0, "title": "Commentary"}
+            ],
+            "subtitleStreams": [
+                {"language": "ger", "format": "subrip", "title": null, "forced": true,
+                 "hearingImpaired": false},
+                {"language": "eng", "format": "hdmv_pgs_subtitle", "title": "SDH",
+                 "forced": null, "hearingImpaired": true}
+            ]
+        }
+    }]))
+    .await;
+    let res = h.call("list_movie_files", json!({"movie_ids": [2]})).await;
+    let file = &payload(&res)["files"][0];
+    assert_eq!(file["audioCodec"], "EAC3");
+    assert_eq!(
+        file["audioStreams"],
+        json!([
+            {"language": "ger", "codec": "EAC3", "channels": 5.1},
+            {"language": "eng", "codec": "AAC", "channels": 2, "title": "Commentary"}
+        ])
+    );
+    assert_eq!(
+        file["subtitleStreams"],
+        json!([
+            {"language": "ger", "format": "subrip", "forced": true},
+            {"language": "eng", "format": "hdmv_pgs_subtitle", "title": "SDH",
+             "hearingImpaired": true}
+        ])
+    );
 }
 
 #[tokio::test]
